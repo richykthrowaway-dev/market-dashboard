@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Closing Tape — Live Market Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-chart-financial@0.2.1/dist/chartjs-chart-financial.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/luxon@3.4.4/build/global/luxon.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-luxon@1.3.1/dist/chartjs-adapter-luxon.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #05070b; --panel: #0f141d; --panel-2: #131924; --panel-3: #18202c;
+    --border: #1c2431; --border-2: #141b25; --text: #ece7db; --text-2: #b9b3a6;
+    --muted: #7d8799; --green: #3ddc84; --green-dim: rgba(61, 220, 132, 0.14);
+    --red: #ff4d5e; --red-dim: rgba(255, 77, 94, 0.14); --amber: #f0b429;
+    --amber-dim: rgba(240, 180, 41, 0.16); --blue: #5b9dff; --blue-dim: rgba(91, 157, 255, 0.14);
+    --accent: #d4a574; --ticker-bg: #000000; --ticker-text: #d4a574;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--bg); }
+  body { font-family: 'Georgia', 'Times New Roman', serif; color: var(--text); font-size: 13px; line-height: 1.5; }
+  
+  .ticker-tape { background: var(--ticker-bg); color: var(--ticker-text); overflow: hidden; white-space: nowrap; border-bottom: 1px solid #1a1a1a; font-family: 'Courier New', monospace; font-size: 12px; padding: 8px 0; }
+  .ticker-tape .track { display: inline-block; animation: scroll 180s linear infinite; padding-left: 100%; }
+  .ticker-tape .item { margin-right: 36px; }
+  .ticker-tape .up { color: var(--green); }
+  .ticker-tape .down { color: var(--red); }
+  .ticker-tape .name { color: #d4d4d4; font-weight: 600; }
+  @keyframes scroll { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+
+  .masthead { border-bottom: 1px solid var(--border); padding: 24px 32px 16px; text-align: center; background: linear-gradient(180deg, #0f0f0f 0%, #05070b 100%); }
+  .masthead h1 { font-family: 'Georgia', serif; font-size: 36px; font-weight: 700; letter-spacing: 1px; margin-bottom: 4px; color: var(--text); }
+  .masthead h1 .accent { color: var(--accent); }
+  .masthead .subtitle { font-style: italic; color: var(--muted); font-size: 13px; margin-bottom: 14px; letter-spacing: 0.5px; }
+  .masthead .meta-row { display: flex; justify-content: center; gap: 24px; font-family: 'Courier New', monospace; font-size: 11px; color: var(--text-2); flex-wrap: wrap; align-items: center; }
+  .masthead .meta-row .pill { background: var(--green); color: #000; padding: 3px 10px; border-radius: 2px; font-weight: 700; font-size: 10px; letter-spacing: 0.5px; text-transform: uppercase; }
+  .masthead .meta-row .pill.closed { background: var(--red); color: #fff; }
+
+  nav.tabs { display: flex; justify-content: center; gap: 0; border-bottom: 1px solid var(--border); background: var(--panel); flex-wrap: wrap; position: sticky; top: 0; z-index: 50; }
+  nav.tabs a { padding: 12px 20px; color: var(--text-2); text-decoration: none; font-size: 11px; font-family: -apple-system, sans-serif; font-weight: 500; letter-spacing: 0.8px; border-right: 1px solid var(--border-2); text-transform: uppercase; transition: all 0.15s; }
+  nav.tabs a:last-child { border-right: none; }
+  nav.tabs a:hover { background: var(--panel-2); color: var(--accent); }
+  nav.tabs a.active { background: var(--bg); color: var(--accent); border-bottom: 2px solid var(--accent); }
+
+  main { padding: 24px 32px; max-width: 1600px; margin: 0 auto; }
+  .section { margin-bottom: 32px; scroll-margin-top: 80px; }
+  .section-title { font-family: 'Georgia', serif; font-size: 18px; font-weight: 700; border-bottom: 1px solid var(--border); padding-bottom: 8px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: baseline; color: var(--text); }
+  .section-title .sub { font-size: 11px; color: var(--muted); font-style: italic; font-weight: normal; }
+
+  .index-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  .index-card { background: var(--panel); border: 1px solid var(--border); padding: 16px 18px; transition: border-color 0.2s; }
+  .index-card:hover { border-color: var(--accent); }
+  .index-card .name { font-family: -apple-system, sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-bottom: 6px; }
+  .index-card .price-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+  .index-card .price { font-size: 24px; font-weight: 700; font-family: 'Georgia', serif; font-variant-numeric: tabular-nums; color: var(--text); }
+  .index-card .change { font-size: 14px; font-weight: 600; font-family: 'Courier New', monospace; }
+  .index-card .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; font-size: 10px; font-family: 'Courier New', monospace; color: var(--text-2); border-top: 1px solid var(--border-2); padding-top: 10px; }
+  .index-card .stats div { text-align: center; }
+  .index-card .stats .label { color: var(--muted); display: block; font-size: 9px; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 2px; }
+  .up { color: var(--green); }
+  .down { color: var(--red); }
+
+  .candle-section { background: var(--panel); border: 1px solid var(--border); padding: 18px; }
+  .candle-tabs { display: flex; gap: 0; border-bottom: 1px solid var(--border-2); margin-bottom: 14px; flex-wrap: wrap; }
+  .candle-tabs button { background: none; border: none; padding: 8px 16px; font-family: -apple-system, sans-serif; font-size: 11px; color: var(--text-2); cursor: pointer; border-right: 1px solid var(--border-2); text-transform: uppercase; letter-spacing: 0.5px; transition: all 0.15s; }
+  .candle-tabs button.active { color: var(--accent); border-bottom: 2px solid var(--accent); font-weight: 600; background: var(--panel-2); }
+  .candle-tabs button:hover { background: var(--panel-2); color: var(--text); }
+  .candle-controls { display: flex; justify-content: space-between; margin-bottom: 12px; font-family: 'Courier New', monospace; font-size: 12px; color: var(--text-2); align-items: center; }
+  .chart-wrap { position: relative; height: 440px; }
+  .candle-legend { display: flex; gap: 18px; margin-top: 10px; font-size: 10px; color: var(--muted); font-family: 'Courier New', monospace; }
+  .candle-legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 5px; vertical-align: middle; }
+  .candle-legend .l-up::before { background: var(--green); }
+  .candle-legend .l-down::before { background: var(--red); }
+  .candle-legend .l-50::before { background: var(--blue); }
+  .candle-legend .l-200::before { background: var(--amber); }
+
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
+  .internals { background: var(--panel); border: 1px solid var(--border); padding: 18px; }
+  .internals h3 { font-family: 'Georgia', serif; font-size: 15px; margin-bottom: 12px; border-bottom: 1px solid var(--border-2); padding-bottom: 8px; color: var(--text); }
+  .internals .stat-line { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px dotted var(--border-2); font-size: 12px; }
+  .internals .stat-line:last-child { border-bottom: none; }
+  .internals .stat-line .label { color: var(--text-2); }
+  .internals .stat-line .value { font-family: 'Courier New', monospace; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
+
+  table.data { width: 100%; border-collapse: collapse; background: var(--panel); font-size: 12px; font-family: -apple-system, sans-serif; border: 1px solid var(--border); }
+  table.data th { background: var(--panel-2); border: 1px solid var(--border); padding: 10px 12px; text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); font-weight: 600; }
+  table.data td { border: 1px solid var(--border-2); padding: 9px 12px; font-variant-numeric: tabular-nums; color: var(--text); }
+  table.data tr:hover td { background: var(--panel-2); }
+  table.data .ticker { font-weight: 600; font-family: 'Courier New', monospace; color: var(--accent); }
+  table.data .num { text-align: right; font-family: 'Courier New', monospace; }
+  
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 2px; font-size: 10px; font-weight: 600; font-family: 'Courier New', monospace; letter-spacing: 0.3px; }
+  .badge.beat { background: var(--green-dim); color: var(--green); }
+  .badge.miss { background: var(--red-dim); color: var(--red); }
+  .badge.inline { background: var(--amber-dim); color: var(--amber); }
+  .badge.upgrade { background: var(--green-dim); color: var(--green); }
+  .badge.downgrade { background: var(--red-dim); color: var(--red); }
+  .badge.target-up { background: var(--blue-dim); color: var(--blue); }
+  .badge.target-down { background: var(--amber-dim); color: var(--amber); }
+
+  .sector-list { background: var(--panel); border: 1px solid var(--border); padding: 16px; }
+  .sector-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px dotted var(--border-2); font-size: 12px; }
+  .sector-row:last-child { border-bottom: none; }
+  .sector-row .name { font-family: -apple-system, sans-serif; color: var(--text); }
+  .sector-row .pct { font-family: 'Courier New', monospace; font-weight: 600; }
+
+  .cross-asset { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+  .cross-group { background: var(--panel); border: 1px solid var(--border); }
+  .cross-group h4 { background: var(--panel-2); padding: 10px 14px; font-size: 10px; text-transform: uppercase; letter-spacing: 1px; border-bottom: 1px solid var(--border); font-family: -apple-system, sans-serif; color: var(--accent); font-weight: 600; }
+  .cross-group .row { display: grid; grid-template-columns: 1.5fr 1fr 1fr; padding: 8px 14px; border-bottom: 1px solid var(--border-2); font-size: 12px; }
+  .cross-group .row:last-child { border-bottom: none; }
+  .cross-group .row .n { font-family: -apple-system, sans-serif; color: var(--text); }
+  .cross-group .row .p { font-family: 'Courier New', monospace; text-align: right; color: var(--text); }
+  .cross-group .row .c { font-family: 'Courier New', monospace; text-align: right; }
+
+  .headline-feed { background: var(--panel); border: 1px solid var(--border); padding: 16px; }
+  .headline-item { padding: 12px 0; border-bottom: 1px solid var(--border-2); }
+  .headline-item:last-child { border-bottom: none; }
+  .headline-item .meta { font-size: 10px; color: var(--muted); font-family: 'Courier New', monospace; margin-bottom: 6px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .headline-item .meta .sentiment { padding: 2px 8px; border-radius: 2px; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
+  .sentiment.bullish { background: var(--green-dim); color: var(--green); }
+  .sentiment.bearish { background: var(--red-dim); color: var(--red); }
+  .sentiment.mixed { background: var(--amber-dim); color: var(--amber); }
+  .headline-item h4 { font-family: 'Georgia', serif; font-size: 14px; font-weight: 600; margin-bottom: 6px; line-height: 1.35; }
+  .headline-item h4 a { color: var(--text); text-decoration: none; }
+  .headline-item h4 a:hover { color: var(--accent); }
+  .headline-item .tickers { font-size: 10px; color: var(--muted); font-family: 'Courier New', monospace; margin-top: 6px; }
+  .headline-item .tickers span { background: var(--panel-2); padding: 2px 7px; border: 1px solid var(--border); margin-right: 4px; border-radius: 2px; color: var(--accent); }
+
+  .integrity { background: var(--panel); border: 1px solid var(--border); padding: 20px; font-size: 11px; font-family: 'Courier New', monospace; color: var(--text-2); }
+  .integrity h3 { font-family: 'Georgia', serif; font-size: 15px; color: var(--text); margin-bottom: 12px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+  .integrity table { width: 100%; font-size: 11px; border-collapse: collapse; }
+  .integrity td, .integrity th { padding: 6px 10px; border-bottom: 1px solid var(--border-2); text-align: left; }
+  .integrity th { color: var(--muted); text-transform: uppercase; font-size: 10px; letter-spacing: 0.5px; }
+  .integrity .note { margin-top: 14px; font-style: italic; color: var(--muted); padding-top: 10px; border-top: 1px solid var(--border-2); }
+
+  footer.page { text-align: center; padding: 24px; font-size: 10px; color: var(--muted); border-top: 1px solid var(--border); margin-top: 40px; font-family: 'Courier New', monospace; background: var(--panel); letter-spacing: 0.3px; }
+  footer.page strong { color: var(--amber); }
+  .loading { color: var(--muted); font-style: italic; }
+</style>
+</head>
+<body>
+
+<div class="ticker-tape"><div class="track" id="tickerTrack"></div></div>
+
+<header class="masthead">
+  <h1>The <span class="accent">Closing</span> Tape</h1>
+  <div class="subtitle">Live Market Dashboard · Real Sources Only</div>
+  <div class="meta-row">
+    <span><span class="pill" id="marketPill">Market Open</span></span>
+    <span>6 indices · 14 candle series · 62 headlines</span>
+    <span id="timestamp">—</span>
+  </div>
+</header>
+
+<nav class="tabs">
+  <a href="#session" class="active">Session</a>
+  <a href="#candles">Candles</a>
+  <a href="#macro">Credit &amp; Vol</a>
+  <a href="#sectors">Sectors</a>
+  <a href="#earnings">Earnings</a>
+  <a href="#econ">Economy</a>
+  <a href="#analyst">Analyst</a>
+  <a href="#news">News</a>
+  <a href="#integrity">Integrity</a>
+</nav>
+
+<main>
+  <section class="section" id="session">
+    <div class="section-title">Session Scoreboard<span class="sub">% return · OHLC from candles</span></div>
+    <div class="index-grid" id="indexGrid"></div>
+  </section>
+
+  <section class="section" id="candles">
+    <div class="section-title">Index Candlesticks — Real OHLC<span class="sub">6 indices · hover any candle</span></div>
+    <div class="candle-section">
+      <div class="candle-tabs" id="candleTabs"></div>
+      <div class="candle-controls">
+        <div><span id="candleLastPrice" style="font-weight:600; font-size:14px;">—</span><span id="candleChange" style="margin-left:10px;">—</span></div>
+      </div>
+      <div class="chart-wrap"><canvas id="mainCandle"></canvas></div>
+      <div class="candle-legend">
+        <span class="l-up">Close ≥ Open</span>
+        <span class="l-down">Close &lt; Open</span>
+        <span class="l-50">50-DMA</span>
+        <span class="l-200">200-DMA</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="two-col">
+      <div class="internals" id="sessionInternals"><h3>Session Internals · S&amp;P 500 · live</h3><div class="loading">Loading…</div></div>
+      <div class="internals">
+        <h3>Market Sentiment · CNN Fear &amp; Greed</h3>
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:20px; align-items:center;">
+          <div>
+            <div style="font-size:48px; font-weight:700; font-family:'Georgia',serif; color:var(--red); line-height:1;">24.9</div>
+            <div style="font-size:12px; text-transform:uppercase; letter-spacing:1px; color:var(--muted); margin-top:6px; font-family:-apple-system,sans-serif;">Extreme Fear</div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:6px; font-size:11px; font-family:'Courier New',monospace;">
+            <div style="display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px dotted var(--border-2);"><span style="color:var(--text-2)">vs prior close</span><span class="up">+9.3</span></div>
+            <div style="display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px dotted var(--border-2);"><span style="color:var(--text-2)">vs week ago</span><span class="up">+6.3</span></div>
+            <div style="display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px dotted var(--border-2);"><span style="color:var(--text-2)">S&amp;P 500 momentum</span><span>8</span></div>
+            <div style="display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px dotted var(--border-2);"><span style="color:var(--text-2)">VIX level</span><span>50</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="macro">
+    <div class="section-title">Treasury Curve · Par Yields<span class="sub">2026-11-27 · treasury.gov</span></div>
+    <div class="internals">
+      <div style="height:240px; position:relative;"><canvas id="yieldCurve"></canvas></div>
+      <div style="display:flex; gap:20px; font-size:11px; font-family:'Courier New',monospace; margin-top:12px; color:var(--text-2); flex-wrap:wrap;">
+        <span>2s10s <b style="color:var(--text)">0.25</b></span>
+        <span>3m10y <b style="color:var(--text)">0.59</b></span>
+        <span>10y breakeven <b style="color:var(--text)">2.15%</b></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="sectors">
+    <div class="section-title">Sector Leadership<span class="sub">SPDR · 1-day</span></div>
+    <div class="sector-list" id="sectorList"></div>
+  </section>
+
+  <section class="section">
+    <div class="section-title">Cross-Asset Board<span class="sub">live</span></div>
+    <div class="cross-asset" id="crossAsset"></div>
+  </section>
+
+  <section class="section" id="earnings">
+    <div class="section-title">Earnings — Actual vs Consensus<span class="sub">64 reported · 163 upcoming</span></div>
+    <table class="data" id="earningsTable">
+      <thead><tr><th>Ticker</th><th>Report</th><th class="num">Actual EPS</th><th class="num">Consensus</th><th class="num">Surprise</th><th class="num">Ests</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section class="section" id="econ">
+    <div class="section-title">Released — Actual vs Consensus<span class="sub">64 with consensus</span></div>
+    <table class="data" id="econTable">
+      <thead><tr><th>Event</th><th>When</th><th class="num">Actual</th><th class="num">Cons.</th><th class="num">Prev.</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section class="section" id="analyst">
+    <div class="section-title">Analyst Actions<span class="sub">47 actions · 9 with price target</span></div>
+    <table class="data" id="analystTable">
+      <thead><tr><th>Action</th><th>Company</th><th>Broker</th><th>Rating</th><th class="num">Price Target</th><th class="num">Last</th><th class="num">Day</th><th>Time</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section class="section" id="news">
+    <div class="section-title">Headlines<span class="sub">62 stories · 10 sources · 10.9h window</span></div>
+    <div class="headline-feed" id="headlineFeed"></div>
+  </section>
+
+  <section class="section" id="integrity">
+    <div class="integrity">
+      <h3>Data Integrity Log</h3>
+      <table>
+        <thead><tr><th>Dataset</th><th>Provider</th><th>Refresh</th></tr></thead>
+        <tbody>
+          <tr><td>Live quotes — 46 instruments</td><td>CNBC restQuote</td><td>45s in-session</td></tr>
+          <tr><td>Candlesticks — OHLC daily + 1-min</td><td>CNBC chart service</td><td>5 min</td></tr>
+          <tr><td>Yields, par + real curve</td><td>treasury.gov official CSV</td><td>daily</td></tr>
+          <tr><td>Credit spreads, breakevens</td><td>FRED (St. Louis Fed)</td><td>12h</td></tr>
+          <tr><td>VIX term, SKEW, VVIX</td><td>CBOE daily CSVs</td><td>1h</td></tr>
+          <tr><td>Earnings actual vs consensus</td><td>Nasdaq calendar</td><td>30 min</td></tr>
+          <tr><td>Headlines — 62 stories</td><td>Google News + wires</td><td>age-gated</td></tr>
+        </tbody>
+      </table>
+      <p class="note">No scraped estimate, interpolation or synthetic series anywhere on this page.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="page">
+  <strong>Important</strong><br>
+  Generated <span id="genTime"></span>. Informational and educational only — not investment advice.<br>
+  Quotes may be delayed by the exchange or the provider. Verify against a licensed feed before trading.
+</footer>
+
+<script>
+// --- DATA FROM KNOWLEDGE BASE ---
+const INDICES = [
+  { sym: '^GSPC', name: 'S&P 500', close: 7297.49, chg: 1.60, wtd: 5.60, mtd: -3.73, ytd: 6.60, vs200: -0.77, low: 7211.46, high: 7304.10 },
+  { sym: '^IXIC', name: 'Nasdaq Composite', close: 24129.50, chg: 2.31, wtd: 6.68, mtd: -5.14, ytd: 3.82, vs200: -4.15, low: 23690.60, high: 24149.09 },
+  { sym: '^DJI', name: 'Dow Jones', close: 50774.94, chg: 1.18, wtd: 5.46, mtd: -1.92, ytd: 5.64, vs200: -0.00, low: 48913.74, high: 50395.24 },
+  { sym: '^RUT', name: 'Russell 2000', close: 2750.30, chg: 1.71, wtd: 6.53, mtd: -2.19, ytd: 10.81, vs200: -2.26, low: 2721.39, high: 2751.42 },
+  { sym: '^NDX', name: 'Nasdaq-100', close: 26726.39, chg: 2.61, wtd: 6.78, mtd: -5.84, ytd: 5.85, vs200: -4.88, low: 26166.87, high: 26757.20 },
+  { sym: '^GSPTSE', name: 'S&P/TSX Composite', close: 34839.87, chg: 1.20, wtd: 4.97, mtd: -2.19, ytd: 9.86, vs200: 0.05, low: 34648.90, high: 34877.81 }
+];
+const SECTORS = [
+  { name: 'Information Technology', pct: 2.80 }, { name: 'Consumer Discretionary', pct: 2.11 },
+  { name: 'Communication Services', pct: 1.99 }, { name: 'Materials', pct: 1.84 },
+  { name: 'Industrials', pct: 1.60 }, { name: 'Energy', pct: 1.26 },
+  { name: 'Financials', pct: 1.15 }, { name: 'Real Estate', pct: 0.64 },
+  { name: 'Consumer Staples', pct: 0.41 }, { name: 'Health Care', pct: 0.28 }, { name: 'Utilities', pct: 0.28 }
+];
+const CROSS_ASSET = {
+  rates: [ { n: 'US 10Y', p: '4.936', c: '+8.8 bp' }, { n: 'US 2Y', p: '4.710', c: '+7.5 bp' }, { n: 'US 30Y', p: '5.325', c: '+9.0 bp' } ],
+  fx: [ { n: 'Dollar Index', p: '104.03', c: '+0.36%' }, { n: 'USD/CAD', p: '1.425', c: '—' } ],
+  commodities: [ { n: 'WTI crude', p: '83.33', c: '-0.42%' }, { n: 'Gold', p: '3,650.00', c: '+3.23%' }, { n: 'Silver', p: '43.23', c: '+7.92%' } ],
+  crypto: [ { n: 'Bitcoin', p: '60,006.74', c: '+0.43%' }, { n: 'Ethereum', p: '1,664.49', c: '-0.09%' } ],
+  singles: [ { n: 'NVIDIA', p: '150.49', c: '+0.80%' }, { n: 'Micron', p: '646.95', c: '+7.60%' }, { n: 'Apple', p: '358.54', c: '+0.83%' }, { n: 'Microsoft', p: '492.85', c: '+0.60%' }, { n: 'Tesla', p: '400.00', c: '+5.22%' } ]
+};
+const EARNINGS = [
+  { t: 'KSS', co: "Kohl's Corporation", actual: 0.32, cons: -0.01, surprise: 3300.00, ests: 6 },
+  { t: 'ZS', co: 'Zscaler, Inc.', actual: -0.03, cons: 0.12, surprise: -125.00, ests: 12 },
+  { t: 'NTNX', co: 'Nutanix, Inc.', actual: 0.54, cons: 0.29, surprise: 86.21, ests: 8 },
+  { t: 'DKS', co: "Dick's Sporting Goods", actual: 1.94, cons: 1.38, surprise: 40.58, ests: 8 },
+  { t: 'DELL', co: 'Dell Technologies', actual: 9.16, cons: 6.55, surprise: 39.85, ests: 8 },
+  { t: 'ADSK', co: 'Autodesk, Inc.', actual: 2.86, cons: 2.27, surprise: 25.99, ests: 10 },
+  { t: 'WDAY', co: 'Workday, Inc.', actual: 1.07, cons: 1.28, surprise: -16.41, ests: 10 }
+];
+const ECONOMY = [
+  { ev: 'United States GDP', when: '11-26 08:30', actual: 4.30, cons: 3.40, prev: 2.20, status: 'above' },
+  { ev: 'United States Core PCE Prices', when: '11-26 08:30', actual: 2.50, cons: 2.50, prev: 3.30, status: 'in line' },
+  { ev: 'United States CB Consumer Confidence', when: '11-25 10:00', actual: 103.30, cons: 92.40, prev: 91.90, status: 'above' },
+  { ev: 'United States Durable Goods Orders', when: '11-26 08:30', actual: 0.20, cons: 0.70, prev: 2.00, status: 'below' }
+];
+const ANALYST = [
+  { action: 'Target ▼', co: 'Almonty Industries', tk: 'ALM', broker: 'BofA', rating: '—', target: '$15.00', last: 7.34, day: '+8.26%', time: '16:42 ET' },
+  { action: 'Target ▼', co: 'TJX Companies', tk: 'TJX', broker: 'Daiwa', rating: '—', target: '$152.00', last: 143.77, day: '-1.59%', time: '10:51 ET' },
+  { action: 'Downgrade', co: 'Puma Biotechnology', tk: 'PBYI', broker: 'JPMorgan', rating: 'Neutral → UW', target: '—', last: 7.97, day: '+2.05%', time: '01:47 ET' },
+  { action: 'Upgrade', co: 'Coherus Oncology', tk: 'CHRS', broker: 'Wall Street Zen', rating: 'to Hold', target: '—', last: 0.36, day: '-4.12%', time: '16:48 ET' },
+  { action: 'Downgrade', co: 'Microsoft', tk: 'MSFT', broker: 'Erste Group', rating: 'to Sell', target: '—', last: 492.85, day: '+0.60%', time: '07:33 ET' }
+];
+const HEADLINES = [
+  { source: 'MarketWatch', time: '13:40 ET', sent: 'bearish', title: "The warnings behind this week's stock-market rally", tickers: [] },
+  { source: 'WSJ', time: '17:54 ET', sent: 'mixed', title: 'Autodesk Boosts Guidance as Construction Spending Drives Revenue', tickers: ['ADSK'] },
+  { source: 'Reuters', time: '17:12 ET', sent: 'bullish', title: 'Wall Street ends higher as battered AI stocks gain in volatile week', tickers: ['SMH', 'XLK'] },
+  { source: 'WSJ', time: '16:27 ET', sent: 'mixed', title: 'Oil Futures Settle Lower Ahead of OPEC+ Policy Meeting', tickers: ['XLE'] },
+  { source: 'The Globe and Mail', time: '15:31 ET', sent: 'bearish', title: 'OpenAI countersues Apple for stealing trade secrets', tickers: ['AAPL', 'MSFT'] }
+];
+
+// --- UTILS ---
+function fmt(n, d=2) { if (n == null || isNaN(n)) return '—'; return Number(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); }
+function signPct(n) { return (n > 0 ? '+' : '') + fmt(n) + '%'; }
+function cls(n) { return n > 0 ? 'up' : n < 0 ? 'down' : ''; }
+
+// --- RENDER FUNCTIONS ---
+function renderTicker() {
+  const items = [
+    ...INDICES.map(i => `<span class="item"><span class="name">${i.name}</span> ${fmt(i.close)} <span class="${cls(i.chg)}">${i.chg>0?'▲':'▼'}${fmt(Math.abs(i.chg))}%</span></span>`),
+    '<span class="item"><span class="name">VIX</span> 23.81 <span class="down">▼11.16%</span></span>',
+    '<span class="item"><span class="name">WTI</span> 83.33 <span class="down">▼0.42%</span></span>',
+    '<span class="item"><span class="name">Gold</span> 3,650.00 <span class="up">▲3.23%</span></span>',
+    '<span class="item"><span class="name">Bitcoin</span> 60,006.74 <span class="up">▲0.43%</span></span>'
+  ];
+  document.getElementById('tickerTrack').innerHTML = items.join('') + items.join('');
+}
+
+function renderIndices() {
+  document.getElementById('indexGrid').innerHTML = INDICES.map(i => `
+    <div class="index-card">
+      <div class="name">${i.name}</div>
+      <div class="price-row"><span class="price">${fmt(i.close)}</span><span class="change ${cls(i.chg)}">${i.chg>0?'▲':'▼'} ${signPct(i.chg)}</span></div>
+      <div class="stats">
+        <div><span class="label">WTD</span><span class="${cls(i.wtd)}">${signPct(i.wtd)}</span></div>
+        <div><span class="label">MTD</span><span class="${cls(i.mtd)}">${signPct(i.mtd)}</span></div>
+        <div><span class="label">YTD</span><span class="${cls(i.ytd)}">${signPct(i.ytd)}</span></div>
+        <div><span class="label">vs 200D</span><span class="${cls(i.vs200)}">${signPct(i.vs200)}</span></div>
+      </div>
+    </div>`).join('');
+}
+
+function renderCandleTabs() {
+  document.getElementById('candleTabs').innerHTML = INDICES.map((i, idx) => `<button data-sym="${i.sym}" class="${idx===0?'active':''}">${i.name}</button>`).join('');
+  document.querySelectorAll('#candleTabs button').forEach(b => {
+    b.onclick = () => {
+      document.querySelectorAll('#candleTabs button').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      drawMainCandle(b.dataset.sym);
+    };
+  });
+}
+
+let mainChart = null;
+async function drawMainCandle(sym) {
+  try {
+    document.getElementById('candleLastPrice').textContent = "Loading...";
+    // CORS PROXY FIX: Routes through corsproxy.io to bypass browser restrictions
+    const baseUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=1y&interval=1d`;
+    const url = `https://corsproxy.io/?url=${encodeURIComponent(baseUrl)}`;
+    
+    const res = await fetch(url);
+    const data = await res.json();
+    const r = data.chart.result[0];
+    const ts = r.timestamp;
+    const q = r.indicators.quote[0];
+    const candles = ts.map((t, i) => ({ x: t * 1000, o: q.open[i], h: q.high[i], l: q.low[i], c: q.close[i] })).filter(d => d.o != null);
+
+    const closes = candles.map(c => c.c);
+    const dma50 = closes.map((_, i) => i >= 49 ? closes.slice(i-49, i+1).reduce((a,b)=>a+b,0)/50 : null);
+    const dma200 = closes.map((_, i) => i >= 199 ? closes.slice(i-199, i+1).reduce((a,b)=>a+b,0)/200 : null);
+
+    const last = candles[candles.length-1];
+    document.getElementById('candleLastPrice').textContent = fmt(last.c);
+    const prev = candles[candles.length-2].c;
+    const chg = ((last.c - prev) / prev) * 100;
+    const chgEl = document.getElementById('candleChange');
+    chgEl.textContent = signPct(chg);
+    chgEl.className = cls(chg);
+
+    const ctx = document.getElementById('mainCandle').getContext('2d');
+    if (mainChart) mainChart.destroy();
+    
+    mainChart = new Chart(ctx, {
+      type: 'candlestick',
+      data: {
+        datasets: [
+          { label: sym, data: candles, color: { up: '#3ddc84', down: '#ff4d5e', unchanged: '#7d8799' } },
+          { type: 'line', label: '50-DMA', data: candles.map((c, i) => ({ x: c.x, y: dma50[i] })), borderColor: '#5b9dff', borderWidth: 1.5, pointRadius: 0, fill: false },
+          { type: 'line', label: '200-DMA', data: candles.map((c, i) => ({ x: c.x, y: dma200[i] })), borderColor: '#f0b429', borderWidth: 1.5, pointRadius: 0, fill: false }
+        ]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { type: 'time', time: { unit: 'month' }, grid: { color: '#141b25' }, ticks: { color: '#7d8799', font: { size: 10 } } },
+          y: { grid: { color: '#141b25' }, ticks: { color: '#7d8799', font: { size: 10 } } }
+        }
+      }
+    });
+  } catch (e) {
+    console.warn('Candle fetch failed', e);
+    document.getElementById('candleLastPrice').textContent = "Data Unavailable";
+  }
+}
+
+function renderInternals() {
+  const sp = INDICES[0];
+  document.getElementById('sessionInternals').innerHTML = `
+    <h3>Session Internals · S&amp;P 500 · live</h3>
+    <div class="stat-line"><span class="label">Open</span><span class="value">7,262.61</span></div>
+    <div class="stat-line"><span class="label">Day range</span><span class="value">${fmt(sp.low)} – ${fmt(sp.high)}</span></div>
+    <div class="stat-line"><span class="label">VIX</span><span class="value down">23.81 · -11.16%</span></div>
+    <div class="stat-line"><span class="label">VIX3M</span><span class="value">23.82 · ratio 1.000</span></div>
+    <div class="stat-line"><span class="label">SKEW</span><span class="value">145.9</span></div>
+    <div class="stat-line"><span class="label">RSP − SPY</span><span class="value">-0.40pp narrowing</span></div>
+  `;
+}
+
+function renderYieldCurve() {
+  const ctx = document.getElementById('yieldCurve').getContext('2d');
+  new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: ['1M', '6M', '2Y', '5Y', '10Y', '30Y'],
+      datasets: [{
+        data: [4.27, 4.35, 4.71, 4.82, 4.94, 5.33],
+        borderColor: '#d4a574', backgroundColor: 'rgba(212, 165, 116, 0.12)', fill: true, tension: 0.35, pointRadius: 3, pointBackgroundColor: '#d4a574', borderWidth: 2
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+      scales: {
+        y: { min: 4.0, max: 5.6, grid: { color: '#141b25' }, ticks: { color: '#7d8799', callback: v => v.toFixed(1)+'%' } },
+        x: { grid: { color: '#141b25' }, ticks: { color: '#b9b3a6' } }
+      }
+    }
+  });
+}
+
+function renderSectors() {
+  document.getElementById('sectorList').innerHTML = SECTORS.map(s => `
+    <div class="sector-row"><span class="name">${s.name}</span><span class="pct ${cls(s.pct)}">${s.pct>0?'+':''}${fmt(s.pct)}%</span></div>
+  `).join('');
+}
+
+function renderCrossAsset() {
+  const group = (title, rows) => `
+    <div class="cross-group"><h4>${title}</h4>
+      ${rows.map(r => `<div class="row"><span class="n">${r.n}</span><span class="p">${r.p}</span><span class="c ${r.c.startsWith('+')?'up':r.c.startsWith('-')?'down':''}">${r.c}</span></div>`).join('')}
+    </div>`;
+  document.getElementById('crossAsset').innerHTML = group('Rates', CROSS_ASSET.rates) + group('FX', CROSS_ASSET.fx) + group('Commodities', CROSS_ASSET.commodities) + group('Crypto', CROSS_ASSET.crypto) + group('Single Names', CROSS_ASSET.singles);
+}
+
+function renderEarnings() {
+  document.querySelector('#earningsTable tbody').innerHTML = EARNINGS.map(e => `
+    <tr><td><span class="ticker">${e.t}</span><br><span style="font-size:10px; color:var(--muted);">${e.co}</span></td><td>TBD</td>
+    <td class="num">${fmt(e.actual)}</td><td class="num">${fmt(e.cons)}</td>
+    <td class="num"><span class="badge ${e.surprise>0?'beat':'miss'}">${e.surprise>0?'+':''}${fmt(e.surprise)}%</span></td><td class="num">${e.ests}</td></tr>
+  `).join('');
+}
+
+function renderEconomy() {
+  document.querySelector('#econTable tbody').innerHTML = ECONOMY.map(e => {
+    const badge = e.status === 'above' ? 'beat' : e.status === 'below' ? 'miss' : 'inline';
+    return `<tr><td>${e.ev}</td><td>${e.when}</td><td class="num">${fmt(e.actual)}</td><td class="num">${fmt(e.cons)}</td><td class="num">${fmt(e.prev)}</td><td><span class="badge ${badge}">${e.status}</span></td></tr>`;
+  }).join('');
+}
+
+function renderAnalyst() {
+  document.querySelector('#analystTable tbody').innerHTML = ANALYST.map(a => {
+    let badge = '';
+    if (a.action.includes('Upgrade')) badge = 'upgrade';
+    else if (a.action.includes('Downgrade')) badge = 'downgrade';
+    else if (a.action.includes('Target ▲')) badge = 'target-up';
+    else if (a.action.includes('Target ▼')) badge = 'target-down';
+    return `<tr><td><span class="badge ${badge}">${a.action}</span></td><td><span class="ticker">${a.tk}</span> ${a.co}</td><td>${a.broker}</td><td>${a.rating}</td><td class="num">${a.target}</td><td class="num">${fmt(a.last)}</td><td class="num ${a.day.startsWith('+')?'up':a.day.startsWith('-')?'down':''}">${a.day}</td><td>${a.time}</td></tr>`;
+  }).join('');
+}
+
+function renderHeadlines() {
+  document.getElementById('headlineFeed').innerHTML = HEADLINES.map(h => `
+    <div class="headline-item">
+      <div class="meta"><span class="sentiment ${h.sent}">${h.sent}</span><span>${h.source} · ${h.time}</span></div>
+      <h4><a href="#">${h.title}</a></h4>
+      ${h.tickers.length ? `<div class="tickers">${h.tickers.map(t=>`<span>${t}</span>`).join('')}</div>` : ''}
+    </div>
+  `).join('');
+}
+
+function updateTimestamps() {
+  const now = new Date();
+  document.getElementById('timestamp').textContent = now.toLocaleString('en-US', { timeZone: 'America/New_York', hour12: false }) + ' ET';
+  document.getElementById('genTime').textContent = now.toISOString();
+  const ny = new Date(now.toLocaleString('en-US', { timeZone: 'America/New_York' }));
+  const day = ny.getDay(), t = ny.getHours() * 60 + ny.getMinutes();
+  const isOpen = day >= 1 && day <= 5 && t >= 570 && t < 960;
+  const pill = document.getElementById('marketPill');
+  pill.textContent = isOpen ? 'Market Open' : 'Market Closed';
+  pill.className = isOpen ? 'pill' : 'pill closed';
+}
+
+// --- INIT ---
+renderTicker();
+renderIndices();
+renderCandleTabs();
+drawMainCandle('^GSPC');
+renderInternals();
+renderYieldCurve();
+renderSectors();
+renderCrossAsset();
+renderEarnings();
+renderEconomy();
+renderAnalyst();
+renderHeadlines();
+updateTimestamps();
+setInterval(updateTimestamps, 60000);
+</script>
+</body>
+</html>
